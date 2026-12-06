@@ -99,4 +99,5 @@ IDs can't be changed; it is the whole site's project.
 
 Firestore collections: `allowedEmails`, `accessRequests`, and per-app data
 under `users/{userId}/...` (Cook Timer uses `users/{userId}/dishes/{dishId}`; Hoops Rotation uses
-`users/{userId}/hoopsRotation/roster` and `users/{userId}/hoopsGames/{gameId}`).
+`users/{userId}/hoopsRotation/roster`, `users/{userId}/hoopsRosters/{rosterId}` and
+`users/{userId}/hoopsGames/{gameId}`).
