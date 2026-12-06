@@ -55,7 +55,9 @@ factor to fill the floor minutes (`RotationEngine.scaleShares`). The roster show
 1. **Targets**: percents scaled by one common factor so the total is 500%,
    capped at 100% each (water-filling).
 2. **Search** (`search`): simulated annealing over per-tick bitmasks, from
-   "starters until the closing stretch". A move swaps player y in for x over
+   "starters until the closing stretch". The first `minStint` ticks are fixed
+   as the starters (the min-stint rule forces it; left to the search, a
+   low-minute starter got stuck being pulled a minute in). A move swaps player y in for x over
    a stretch where x is on and y is off (all of it, or part sharing one end);
    moves that leave a tick unable to cover 1–5 are skipped. 3 restarts, best kept;
    up to 8 more while the best still breaks a rule.

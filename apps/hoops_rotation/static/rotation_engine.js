@@ -228,7 +228,12 @@
         let sc = subsCost();
         soft += sc.soft; viol += sc.viol;
 
-        if (L <= 1) return { mask: mask, soft: soft, viol: viol };
+        // The starters are in at tick 0, so the min-stint rule keeps all five
+        // on until min stint has passed: those ticks are fixed, not searched.
+        // (Left to the search, a low-minute starter could get pulled after a
+        // minute and the single swaps that undo it all look worse at once.)
+        const t0 = Math.max(1, Math.min(ctx.minStint, L));
+        if (L - t0 < 1) return { mask: mask, soft: soft, viol: viol };
 
         const ITER = ctx.iterations;
         let temp = 4.0;
@@ -240,7 +245,7 @@
 
         for (let it = 0; it < ITER; it++, temp *= cool, wHard *= hardGrow) {
             // Pick a tick, someone on the floor (x) and someone on the bench (y).
-            const t = 1 + Math.floor(rng() * (L - 1));
+            const t = t0 + Math.floor(rng() * (L - t0));
             const m = mask[t];
             let x = -1;
             for (let tries = 0; tries < 10 && x === -1; tries++) {
@@ -254,7 +259,7 @@
             // The longest stretch around t where x is on and y is off; swap y
             // in for x over all of it or part of it (sharing one end).
             let lo = t, hi = t + 1;
-            while (lo - 1 >= 1 && on(x, lo - 1) && !on(y, lo - 1)) lo--;
+            while (lo - 1 >= t0 && on(x, lo - 1) && !on(y, lo - 1)) lo--;
             while (hi < L && on(x, hi) && !on(y, hi)) hi++;
             let a = lo, b = hi;
             const r = rng();
