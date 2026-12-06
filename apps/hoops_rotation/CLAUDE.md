@@ -35,6 +35,10 @@ whenever they can (tests: always met so far):
 - **Max in per sub** (default 2): players coming in at one stoppage. Any
   number may change at a period break
 - **Min stint** (default 3:00): once in, a player stays at least this long
+- **Low-minute players hit their number** (fixed, not a setting): anyone whose
+  target is below the team average gets at least their target, rounded up to
+  the sub grid (9:14 → 10:00); high-minute players absorb the difference.
+  Players at 0% are exempt (`lowMinuteFloors`)
 - **No long sits** (fixed, not a setting): nobody sits half the game or more
   in a row, and with 3+ periods nobody misses more than one whole period.
   Players at 0% are exempt
@@ -53,7 +57,8 @@ factor to fill the floor minutes (`RotationEngine.scaleShares`). The roster show
 2. **Search** (`search`): simulated annealing over per-tick bitmasks, from
    "starters until the closing stretch". A move swaps player y in for x over
    a stretch where x is on and y is off (all of it, or part sharing one end);
-   moves that leave a tick unable to cover 1–5 are skipped. 3 restarts, best kept.
+   moves that leave a tick unable to cover 1–5 are skipped. 3 restarts, best kept;
+   up to 8 more while the best still breaks a rule.
    Cost (`WEIGHTS`, hand-tuned on two sample rosters of 10 and 13 players):
    squared minutes off target + `spread` (running total vs even pace) +
    `bench` (squared length of each sit) + `event` per stoppage + `gap` when
