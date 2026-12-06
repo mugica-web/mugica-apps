@@ -119,6 +119,7 @@
     // the final plan obeys them whenever it can):
     //   - at most `maxSubs` players come in at one sub, except at period breaks
     //   - every stint on the floor lasts at least `minStint` ticks
+    //   - players below the team's average minutes get at least their target
     //   - nobody (with a percent above 0) sits half the game or more in a row
     //   - nobody (with a percent above 0) misses more than one whole period
     //     (with 3+ periods)
@@ -177,6 +178,7 @@
                 if (run > 0 && run < ctx.minStint) viol += ctx.minStint - run;
                 run = 0;
             }
+            if (count < ctx.minTicks[i]) viol += (ctx.minTicks[i] - count) * ctx.minStint;
             if (ctx.sitRules[i]) {
                 // No sit of half the game or more...
                 const longest = ctx.maxSit;
@@ -280,6 +282,19 @@
         return { mask: mask, soft: soft, viol: viol };
     }
 
+    // Low-minute rule: every player whose target is below the team average
+    // gets at least their target, rounded up to the sub grid (a 9:14 target
+    // means 10:00 on a one-minute grid). Returns the minimum ticks per player
+    // (0 = no minimum). Players at 0% are exempt.
+    function lowMinuteFloors(players, T) {
+        const shares = scaleShares(players.map(function (p) { return p.pct; }));
+        const mean = NPOS / players.length;
+        return players.map(function (p, i) {
+            if (!((Number(p.pct) || 0) > 0) || shares[i] >= mean - 1e-9) return 0;
+            return Math.ceil(shares[i] * T - 1e-6);
+        });
+    }
+
     // Longest allowed sit: less than half the game.
     function maxSitTicks(T) {
         return Math.ceil(T / 2) - 1;
@@ -355,6 +370,7 @@
             maxSit: maxSitTicks(T),
             // The sitting rules apply to everyone who's meant to play at all.
             sitRules: players.map(function (p) { return (Number(p.pct) || 0) > 0; }),
+            minTicks: lowMinuteFloors(players, T),
             starterMask: starterIdx.reduce(function (m, i) { return m | (1 << i); }, 0),
             closerMask: closerIdx.reduce(function (m, i) { return m | (1 << i); }, 0),
             w: Object.assign({}, WEIGHTS, opts.weights || {}),
@@ -374,9 +390,10 @@
         // A few independent runs; keep the one with the fewest rule breaks,
         // then the lowest cost.
         const rng = makeRng(opts.seed == null ? 1 : opts.seed);
+        // If the best still breaks a rule, keep trying (up to 8 more runs).
         const runs = opts.restarts || 3;
         let best = null;
-        for (let r = 0; r < runs; r++) {
+        for (let r = 0; r < runs || (best.viol > 0 && r < runs + 8); r++) {
             const res = search(ctx, makeRng(Math.floor(rng() * 4294967296)));
             if (!best || res.viol < best.viol || (res.viol === best.viol && res.soft < best.soft)) best = res;
         }
@@ -424,6 +441,7 @@
     //   starters / closers { ids: the players who shouldn't be there }
     //   position { tick, ids: [id], position }
     //   long-sit { tick (start), ids: [id], length }   (half the game or more)
+    //   short-minutes { ids: [id], planned, target }   (ticks; below-average player under target)
     //   missed-periods { tick, ids: [id], periods: [0-based period indexes] }
     function check(players, rules, segments) {
         const byId = {};
@@ -476,6 +494,20 @@
                 }
             }
         });
+        // Low-minute players get at least their target.
+        const floors = lowMinuteFloors(players, T);
+        const shares = scaleShares(players.map(function (p) { return p.pct; }));
+        players.forEach(function (p, i) {
+            if (!floors[i]) return;
+            let planned = 0;
+            segments.forEach(function (seg) {
+                if (seg.slots.indexOf(p.id) !== -1) planned += seg.end - seg.start;
+            });
+            if (planned < floors[i]) {
+                issues.push({ type: "short-minutes", tick: 0, ids: [p.id], planned: planned, target: shares[i] * T });
+            }
+        });
+
         // Sitting rules (players with a percent above 0).
         const maxSit = maxSitTicks(T);
         const periods = Math.round(T / rules.periodTicks);

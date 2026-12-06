@@ -932,6 +932,9 @@
             if (x.type === "closers") return "The closing stretch has non-closers: " + names + ".";
             if (x.type === "position") return names + " is at " + x.position + " from " + at +
                 ", which isn't one of their positions.";
+            if (x.type === "short-minutes") return names + " gets " + fmtClock(x.planned * st.grid) +
+                ", short of their " + fmtClock(x.target * st.grid) + " target (players below the team average " +
+                "should get their full target).";
             if (x.type === "long-sit") return names + " sits " + fmtClock(x.length * st.grid) + " in a row from " + at +
                 " (half the game or more).";
             if (x.type === "missed-periods") return names + " doesn't play in " + x.periods.map(function(q) {
