@@ -110,6 +110,14 @@
 
 /* ========== ROSTER ========== */
 
+.roster-name-row {
+    margin-bottom: 6px;
+}
+
+.roster-name-row .btn {
+    min-height: 42px;
+}
+
 .roster {
     display: flex;
     flex-direction: column;

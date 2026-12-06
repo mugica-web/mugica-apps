@@ -112,7 +112,16 @@
         </div>
         <p id="clock-note" class="note"></p>
 
+        <h2>Saved rosters</h2>
+        <div id="saved-rosters"></div>
+
         <h2>Roster</h2>
+        <div class="field-row roster-name-row">
+            <label class="field field-grow">Roster name
+                <input id="roster-name" class="input" type="text" placeholder="e.g. Hawks 5th grade">
+            </label>
+            <button class="btn btn-secondary" id="save-roster-btn" onclick="saveNamedRoster()">Save roster</button>
+        </div>
         <div id="roster" class="roster"></div>
         <div class="actions">
             <button class="btn btn-secondary" onclick="addPlayer()">+ Add player</button>
@@ -191,6 +200,7 @@
             document.getElementById("user-bar").style.display = "flex";
             document.getElementById("user-email").textContent = user.email || user.displayName || "User";
             loadRoster();
+            listenToSavedRosters();
             listenToGames();
         } else if (authInitialized) {
             window.location.href = "/";
@@ -208,12 +218,19 @@
     function gamesRef() {
         return userDoc().collection("hoopsGames");
     }
+    function savedRostersRef() {
+        return userDoc().collection("hoopsRosters");
+    }
 
 
     // ---- STATE ----
     //
     // roster   = [{ id, name, pct, positions: [1..5], starter, closer, present }]
-    //            saved to Firestore users/{uid}/hoopsRotation/roster with the settings
+    //            autosaved to Firestore users/{uid}/hoopsRotation/roster with the
+    //            settings and rosterName (the roster on screen, kept across reloads)
+    // rosterName = the name typed above the roster, used by Save roster
+    // savedRosters = named rosters the user saved: users/{uid}/hoopsRosters/{id}
+    //            = { name, players, settings, updatedAt }, synced live via onSnapshot
     // settings = DEFAULT_SETTINGS shape
     // plan     = the rotation on screen (made from the roster or opened from a saved game):
     //   { label, date, settings, players: [roster entries at the game, without `present`],
@@ -224,6 +241,8 @@
     let settings = Object.assign({}, DEFAULT_SETTINGS);
     let plan = null;
     let savedGames = [];
+    let savedRosters = [];
+    let rosterName = "";
     let rosterVersion = 0;   // bumps on every roster/settings edit, to spot a stale plan
     let saveTimer = null;
 
@@ -342,6 +361,7 @@
                 const data = doc.data();
                 roster = (data.players || []).map(normalisePlayer);
                 settings = cleanSettings(data.settings);
+                rosterName = data.name || "";
             }
             showSetup();
         }).catch(function(error) {
@@ -373,13 +393,19 @@
         };
     }
 
-    function showSetup() {
+    // Puts `settings` and `rosterName` into the inputs.
+    function fillSettingsInputs() {
         document.getElementById("set-periods").value = settings.periods;
         document.getElementById("set-minutes").value = settings.periodMinutes;
         document.getElementById("set-grid").value = String(settings.grid);
         document.getElementById("set-maxsubs").value = String(settings.maxSubs);
         document.getElementById("set-minstint").value = settings.minStint;
         document.getElementById("set-close").value = settings.closeMinutes;
+        document.getElementById("roster-name").value = rosterName;
+    }
+
+    function showSetup() {
+        fillSettingsInputs();
         document.getElementById("setup-section").style.display = "block";
         document.getElementById("saved-section").style.display = "block";
         if (roster.length === 0) {
@@ -399,18 +425,24 @@
         rosterVersion++;
         renderSummary();
         updateStale();
+        autosaveSoon();
+    }
+
+    function autosaveSoon() {
         clearTimeout(saveTimer);
         setSaveStatus("Saving…");
         saveTimer = setTimeout(saveRoster, 700);
     }
 
+    // Autosave of the roster on screen (not one of the named saved rosters).
     function saveRoster() {
         rosterRef().set({
+            name: rosterName,
             players: roster,
             settings: settings,
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         }).then(function() {
-            setSaveStatus("Roster saved");
+            setSaveStatus("Autosaved");
         }).catch(function(error) {
             console.log("Error saving roster:", error);
             setSaveStatus("Couldn't save: " + error.message, true);
@@ -421,6 +453,125 @@
         const node = document.getElementById("save-status");
         node.textContent = text;
         node.className = "save-status" + (isError ? " error" : "");
+    }
+
+
+    // ---- SAVED ROSTERS (named, per user) ----
+
+    let unsubscribeRosters = null;
+    function listenToSavedRosters() {
+        if (unsubscribeRosters) unsubscribeRosters();
+        unsubscribeRosters = savedRostersRef().orderBy("name").onSnapshot(function(snapshot) {
+            savedRosters = [];
+            snapshot.forEach(function(doc) { savedRosters.push(Object.assign({ id: doc.id }, doc.data())); });
+            renderSavedRosters();
+        }, function(error) {
+            console.log("Error listening to saved rosters:", error);
+            document.getElementById("saved-rosters").textContent = "Couldn't load saved rosters: " + error.message;
+        });
+    }
+
+    document.getElementById("roster-name").addEventListener("input", function() {
+        rosterName = this.value.trim();
+        renderSavedRosters();
+        autosaveSoon();
+    });
+
+    // Saves the roster on screen (players and game settings) under its name.
+    // Saving under a name that's already used asks before overwriting it.
+    function saveNamedRoster() {
+        if (!auth.currentUser) {
+            alert("You must be signed in to save rosters.");
+            return;
+        }
+        const input = document.getElementById("roster-name");
+        const name = input.value.trim();
+        if (!name) {
+            alert("Give the roster a name before saving.");
+            input.focus();
+            return;
+        }
+        if (!roster.some(function(p) { return p.name; })) {
+            alert("Add at least one named player before saving.");
+            return;
+        }
+        settings = readSettingsInputs();
+        rosterName = name;
+        const data = {
+            name: name,
+            players: roster.map(function(p) { return Object.assign({}, p, { positions: p.positions.slice() }); }),
+            settings: Object.assign({}, settings),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        };
+        const existing = savedRosters.find(function(r) { return (r.name || "").toLowerCase() === name.toLowerCase(); });
+        if (existing && !confirm('"' + existing.name + '" is already saved. Overwrite it with the roster on screen?')) return;
+        const button = document.getElementById("save-roster-btn");
+        button.disabled = true;
+        const write = existing ? savedRostersRef().doc(existing.id).set(data) : savedRostersRef().add(data);
+        write.then(function() {
+            flashButton(button, "Saved ✓");
+            autosaveSoon();
+        }).catch(function(error) {
+            alert("Couldn't save the roster: " + error.message);
+        }).finally(function() {
+            button.disabled = false;
+        });
+        // The onSnapshot listener re-renders the list.
+    }
+
+    // Replaces the roster on screen (players and game settings) with a saved one.
+    function loadSavedRoster(id) {
+        const r = savedRosters.find(function(x) { return x.id === id; });
+        if (!r) return;
+        if (roster.some(function(p) { return p.name; }) &&
+            !confirm('Replace the roster on screen with "' + r.name + '"? (Players and game settings.)')) return;
+        roster = (r.players || []).map(normalisePlayer);
+        settings = cleanSettings(r.settings);
+        rosterName = r.name || "";
+        fillSettingsInputs();
+        renderRoster();
+        renderClockNote();
+        renderSavedRosters();
+        rosterChanged();
+    }
+
+    function deleteSavedRoster(id) {
+        const r = savedRosters.find(function(x) { return x.id === id; });
+        if (!r || !confirm('Delete the saved roster "' + r.name + '"? This can\'t be undone.')) return;
+        savedRostersRef().doc(id).delete().catch(function(error) {
+            alert("Couldn't delete: " + error.message);
+        });
+    }
+
+    function renderSavedRosters() {
+        const box = document.getElementById("saved-rosters");
+        box.innerHTML = "";
+        if (!savedRosters.length) {
+            box.appendChild(el("p", { className: "note" },
+                ["No saved rosters yet. Name the roster below and tap Save roster."]));
+            return;
+        }
+        savedRosters.forEach(function(r) {
+            const players = (r.players || []).filter(function(p) { return p.name; }).length;
+            const st = cleanSettings(r.settings);
+            const current = rosterName && (r.name || "").toLowerCase() === rosterName.toLowerCase();
+            box.appendChild(el("div", { className: "game-row" + (current ? " current" : "") }, [
+                el("div", { className: "game-row-name" }, [r.name || "Roster",
+                    el("small", null, [players + " player" + (players === 1 ? "" : "s") + " · " +
+                        st.periods + " × " + fmtClock(st.periodMinutes)])]),
+                el("button", { className: "btn btn-secondary", type: "button",
+                    onclick: function() { loadSavedRoster(r.id); } }, ["Load"]),
+                el("button", { className: "btn btn-text", type: "button",
+                    onclick: function() { deleteSavedRoster(r.id); } }, ["Delete"])
+            ]));
+        });
+    }
+
+    // Briefly shows e.g. "Saved ✓" on a button.
+    function flashButton(button, text) {
+        const original = button.textContent;
+        button.textContent = text;
+        setTimeout(function() { button.textContent = original; }, 1500);
     }
 
 

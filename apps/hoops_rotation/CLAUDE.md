@@ -73,9 +73,14 @@ Raising `bench` past 4 barely shortens sits but bunches subs together. Low-minut
 can't appear in every quarter when min stint × quarters exceeds their minutes.
 
 ## Data Model
-- Roster + settings: `users/{uid}/hoopsRotation/roster` =
-  `{ players: [{ id, name, pct, positions, starter, closer, present }], settings }`,
-  autosaved (debounced) on every edit
+- Roster on screen: `users/{uid}/hoopsRotation/roster` =
+  `{ name, players: [{ id, name, pct, positions, starter, closer, present }], settings }`,
+  autosaved (debounced) on every edit ("Autosaved"), so a reload brings it back
+- Saved rosters (named, like Cook Timer's saved dishes): `users/{uid}/hoopsRosters/{id}` =
+  `{ name, players, settings, updatedAt }`, synced live via `onSnapshot()`.
+  **Save roster** saves the roster on screen under the Roster name (same name,
+  any case → confirm, then overwrite). **Load** replaces the players and game
+  settings on screen (confirm if any player is named). **Delete** asks first
 - Saved games: `users/{uid}/hoopsGames/{gameId}` =
   `{ label, date, settings, players (snapshot), segments: [{ start, end, slots: [5 ids] }], targets, warnings, seed }`.
   start/end are ticks of `settings.grid` minutes; targets are in ticks.
