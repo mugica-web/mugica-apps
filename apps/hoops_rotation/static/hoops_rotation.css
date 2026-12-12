@@ -564,7 +564,8 @@ table.grid .print-col {
 
 @media print {
     /* Landscape, big enough to read at arm's length on the bench:
-       page 1 is the lineups (In/Out on each row), page 2 minutes by player. */
+       page 1 is the lineups only (In/Out on each row), so it can go up for
+       the players; page 2 is minutes by player and the notes. */
     @page {
         size: letter landscape;
         margin: 10mm 12mm;
@@ -741,11 +742,20 @@ table.grid .print-col {
         overflow: visible;
     }
 
-    /* Minutes by player stays in one piece: it starts page 2, or shares
-       page 2 with the end of a long lineups table. */
     .print-break + .print-break {
-        break-inside: avoid;
-        margin-top: 14px;
+        break-before: page;
+    }
+
+    /* Lineups always fit page 1: up to ~21 lineups print at full size, longer
+       plans shrink. --rows (lineups + header) is set by renderLineups; a row
+       measures 1.15 × font + 7px at full size but less shrinkable when small, so the
+       budget is ~560px of the ~630px left for rows. */
+    table.grid.by-shift {
+        font-size: min(16px, calc((560px / var(--rows, 20) - 7px) * 0.87));
+    }
+
+    #plan-warnings-print {
+        margin-bottom: 8px;
     }
 
     table.grid.by-player .num .pct {
