@@ -152,7 +152,7 @@
             <button class="btn btn-primary" id="save-game-btn" onclick="saveGame()">Save game</button>
             <span id="plan-unsaved" class="unsaved"></span>
         </div>
-        <div id="plan-warnings"></div>
+        <div id="plan-warnings" class="no-print"></div>
 
         <div class="print-break">
             <div class="section-label">Lineups</div>
@@ -160,6 +160,9 @@
         </div>
 
         <div class="print-break">
+            <!-- On paper the notes go on page 2 with the minutes, so page 1
+                 (lineups only) can be shown to the players. -->
+            <div id="plan-warnings-print" class="print-only"></div>
             <div class="section-label">Minutes by player</div>
             <div class="table-wrap"><table class="grid by-player" id="by-player"></table></div>
         </div>
@@ -950,6 +953,7 @@
         updateStale();
         const issues = issueTexts();
         const box = document.getElementById("plan-warnings");
+        const printBox = document.getElementById("plan-warnings-print");
         box.innerHTML = "";
         if (issues.length) {
             box.appendChild(el("div", { className: "errors" }, [
@@ -962,6 +966,7 @@
                 el("ul", null, plan.warnings.map(function(t) { return el("li", null, [t]); }))
             ]));
         }
+        printBox.innerHTML = box.innerHTML;
         renderLineups();
         renderByPlayer();
         renderSavedGames();
@@ -993,6 +998,8 @@
         const r = rules(st);
         const table = document.getElementById("by-shift");
         table.innerHTML = "";
+        // Print shrinks the type for long plans so the lineups fit page 1.
+        table.style.setProperty("--rows", plan.segments.length + 1);
         const head = [el("th", null, ["From"])];
         for (let pos = 1; pos <= NPOS; pos++) head.push(el("th", null, [String(pos)]));
         // In/Out columns are for print only: on paper the changes sit on the
