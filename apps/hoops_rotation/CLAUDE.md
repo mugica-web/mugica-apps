@@ -35,6 +35,12 @@ whenever they can (tests: always met so far):
 - **Max in per sub** (default 2): players coming in at one stoppage. Any
   number may change at a period break
 - **Min stint** (default 3:00): once in, a player stays at least this long
+- **Max stint** (default one period, and it follows the period length until
+  set to something else): the longest a player stays on without a rest.
+  Period breaks don't count as rest. Players nobody else can replace at a
+  position are exempt. Must be ≥ min stint and ≥ the closing stretch. If the
+  players can't meet it, the engine plans with the lowest max stint it can
+  (see Engine) and the page says so above the plan
 - **Low-minute players hit their number** (fixed, not a setting): anyone whose
   target is below the team average gets at least their target, rounded up to
   the sub grid (9:14 → 10:00); high-minute players absorb the difference.
@@ -51,7 +57,7 @@ factor to fill the floor minutes (`RotationEngine.scaleShares`). The roster show
 "≈ m:ss" per player after scaling and a summary line: "Asking for 140:48 of
 160:00 floor minutes … scaled up 25%" (`scalingInfo` in the page).
 
-## Engine (`RotationEngine.plan({ players, ticks, tickMinutes, periodTicks, maxSubs, minStint, closeTicks, seed })`)
+## Engine (`RotationEngine.plan({ players, ticks, tickMinutes, periodTicks, maxSubs, minStint, maxStint, closeTicks, seed })`)
 1. **Targets**: percents scaled by one common factor so the total is 500%,
    capped at 100% each (water-filling).
 2. **Search** (`search`): simulated annealing over per-tick bitmasks, from
@@ -61,6 +67,12 @@ factor to fill the floor minutes (`RotationEngine.scaleShares`). The roster show
    a stretch where x is on and y is off (all of it, or part sharing one end);
    moves that leave a tick unable to cover 1–5 are skipped. 3 restarts, best kept;
    up to 8 more while the best still breaks a rule.
+   **Max stint too strict**: if the best plan at the asked max stint breaks
+   more rules than a plan with no limit, the engine looks for the lowest max
+   stint that does no worse (quick runs stepping up 1, 1, 2, 4… ticks, then
+   halving), plans at it, and returns it as `maxStintUsed` (0 = no limit).
+   That takes 2–4 s instead of ~0.4 s. "Lowest" means the lowest the search
+   found, not a proof: on tests it was consistent run to run.
    Cost (`WEIGHTS`, hand-tuned on two sample rosters of 10 and 13 players):
    squared minutes off target + `spread` (running total vs even pace) +
    `bench` (squared length of each sit) + `event` per stoppage + `gap` when
@@ -69,7 +81,8 @@ factor to fill the floor minutes (`RotationEngine.scaleShares`). The roster show
    position changes, then sweeps that also count changes across a bench stint.
 
 `RotationEngine.check(players, rules, segments)` lists rule breaks (too many
-in, short stint, wrong starters/closers, ineligible position). The page runs
+in, short or long stint, wrong starters/closers, ineligible position, and the
+sitting and minutes rules). The page runs
 it after every hand edit and shows the results in red.
 
 Tradeoffs worth knowing: more weight on `event`/`gap` = fewer stoppages but
@@ -91,6 +104,8 @@ can't appear in every quarter when min stint × quarters exceeds their minutes.
 - Saved games: `users/{uid}/hoopsGames/{gameId}` =
   `{ label, date, settings, players (snapshot), segments: [{ start, end, slots: [5 ids] }], targets, warnings, seed }`.
   start/end are ticks of `settings.grid` minutes; targets are in ticks.
+  `settings.maxStint` is the value the plan actually used (raised if needed);
+  games saved before max stint existed have none and aren't checked for it
   Segments are objects because Firestore can't store nested arrays
 
 ## Page

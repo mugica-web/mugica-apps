@@ -119,6 +119,8 @@
     // the final plan obeys them whenever it can):
     //   - at most `maxSubs` players come in at one sub, except at period breaks
     //   - every stint on the floor lasts at least `minStint` ticks
+    //   - and at most `maxStint` ticks (period breaks don't count as rest);
+    //     players who must play the whole game are exempt
     //   - players below the team's average minutes get at least their target
     //   - nobody (with a percent above 0) sits half the game or more in a row
     //   - nobody (with a percent above 0) misses more than one whole period
@@ -176,6 +178,7 @@
             for (let t = 0; t <= T; t++) {
                 if (t < T && on(i, t)) { run++; continue; }
                 if (run > 0 && run < ctx.minStint) viol += ctx.minStint - run;
+                if (run > ctx.stintCap[i]) viol += run - ctx.stintCap[i];
                 run = 0;
             }
             if (count < ctx.minTicks[i]) viol += (ctx.minTicks[i] - count) * ctx.minStint;
@@ -314,9 +317,13 @@
     //   periodTicks: ticks per period (breaks allow any number of changes)
     //   maxSubs:     most players who can come in at one sub (outside breaks)
     //   minStint:    shortest time on the floor, in ticks
+    //   maxStint:    longest time on the floor without a rest, in ticks (period
+    //                breaks don't count as rest; 0 or missing = no limit). If the
+    //                players can't meet it, the plan uses the lowest value the
+    //                search could meet and returns it as maxStintUsed
     //   closeTicks:  the closers play the last this-many ticks
     //   seed:        any integer; a different seed gives a different plan
-    // Returns { ok: true, segments, counts, targets, warnings, issues }
+    // Returns { ok: true, segments, counts, targets, warnings, issues, maxStintUsed }
     //   segments = [{ start, end, slots: [id at 1, ..., id at 5] }] in ticks
     //   counts[id], targets[id] in ticks; issues = check(...) of the result
     // or { ok: false, errors: [strings] }.
@@ -370,6 +377,7 @@
             periodTicks: opts.periodTicks,
             maxSubs: opts.maxSubs,
             minStint: opts.minStint,
+            stintCap: null,   // per player, set by runAt() below
             targets: shares.map(function (s) { return s * T; }),
             periods: Math.round(T / opts.periodTicks),
             maxSit: maxSitTicks(T),
@@ -392,15 +400,52 @@
             }
         };
 
-        // A few independent runs; keep the one with the fewest rule breaks,
-        // then the lowest cost.
+        // Max stint: players who must play the whole game (nobody else can
+        // cover one of their positions) are exempt.
+        const mustPlay = idx.map(function (i) {
+            return !anyFill(idx.filter(function (j) { return j !== i; }), posMasks);
+        });
+        const asked = opts.maxStint > 0 && opts.maxStint < T ? opts.maxStint : T;
+
+        // A few independent runs at max stint m; keep the one with the fewest
+        // rule breaks, then the lowest cost. If the best still breaks a rule,
+        // keep trying (up to `extra` more runs).
         const rng = makeRng(opts.seed == null ? 1 : opts.seed);
-        // If the best still breaks a rule, keep trying (up to 8 more runs).
         const runs = opts.restarts || 3;
-        let best = null;
-        for (let r = 0; r < runs || (best.viol > 0 && r < runs + 8); r++) {
-            const res = search(ctx, makeRng(Math.floor(rng() * 4294967296)));
-            if (!best || res.viol < best.viol || (res.viol === best.viol && res.soft < best.soft)) best = res;
+        function runAt(m, extra) {
+            ctx.stintCap = mustPlay.map(function (must) { return must ? T : m; });
+            let best = null;
+            for (let r = 0; r < runs || (best.viol > 0 && r < runs + extra); r++) {
+                const res = search(ctx, makeRng(Math.floor(rng() * 4294967296)));
+                if (!best || res.viol < best.viol || (res.viol === best.viol && res.soft < best.soft)) best = res;
+            }
+            return best;
+        }
+        let maxStintUsed = asked;
+        let best = runAt(asked, 8);
+        if (asked < T && best.viol > 0) {
+            // Does the max stint cause the rule breaks? Compare with no limit.
+            const free = runAt(T, 0);
+            if (best.viol > free.viol) {
+                // Too strict for these players: find the lowest max stint that
+                // plans with no more rule breaks than no limit. Quick runs,
+                // stepping up 1, 1, 2, 4… ticks from the asked value, then
+                // halving the last step; then a full run at the answer.
+                function ok(m) { return runAt(m, 3).viol <= free.viol; }
+                let lo = asked, hi = T, step = 1;
+                for (;;) {
+                    const m = Math.min(T, lo + step);
+                    if (m === T || ok(m)) { hi = m; break; }
+                    lo = m;
+                    step *= 2;
+                }
+                while (hi - lo > 1) {
+                    const mid = Math.floor((lo + hi) / 2);
+                    if (ok(mid)) hi = mid; else lo = mid;
+                }
+                maxStintUsed = hi;
+                best = hi < T ? runAt(hi, 8) : free;
+            }
         }
 
         // Collapse equal neighbouring ticks into segments.
@@ -435,14 +480,16 @@
                     " plays the whole game.");
             }
         }
-        result.issues = check(players, opts, result.segments);
+        result.maxStintUsed = maxStintUsed < T ? maxStintUsed : 0;
+        result.issues = check(players, Object.assign({}, opts, { maxStint: result.maxStintUsed }), result.segments);
         return result;
     }
 
     // check(players, rules, segments) — lists every rule a plan breaks, for
-    // plans changed by hand. rules: { ticks, periodTicks, maxSubs, minStint, closeTicks }.
+    // plans changed by hand. rules: { ticks, periodTicks, maxSubs, minStint, maxStint, closeTicks }.
     // Each issue: { type, tick, ids, ... }
     //   too-many-subs { tick, count }      short-stint { tick (start), ids: [id], length }
+    //   long-stint { tick (start), ids: [id], length }  (over maxStint)
     //   starters / closers { ids: the players who shouldn't be there }
     //   position { tick, ids: [id], position }
     //   long-sit { tick (start), ids: [id], length }   (half the game or more)
@@ -485,6 +532,17 @@
         }
 
         // Stints: a run of consecutive segments containing the player.
+        // (Players nobody else can replace at a position are exempt from max stint.)
+        const mustPlayIds = {};
+        if (rules.maxStint > 0) {
+            const masks = players.map(function (p) {
+                return (p.positions || []).reduce(function (m, x) { return m | (1 << (x - 1)); }, 0);
+            });
+            const all = players.map(function (_, i) { return i; });
+            players.forEach(function (p, i) {
+                if (!anyFill(all.filter(function (j) { return j !== i; }), masks)) mustPlayIds[p.id] = true;
+            });
+        }
         Object.keys(byId).forEach(function (id) {
             let start = -1;
             for (let k = 0; k <= segments.length; k++) {
@@ -494,6 +552,9 @@
                     const end = segments[k - 1].end;
                     if (end - start < rules.minStint) {
                         issues.push({ type: "short-stint", tick: start, ids: [id], length: end - start });
+                    }
+                    if (rules.maxStint > 0 && end - start > rules.maxStint && !mustPlayIds[id]) {
+                        issues.push({ type: "long-stint", tick: start, ids: [id], length: end - start });
                     }
                     start = -1;
                 }
