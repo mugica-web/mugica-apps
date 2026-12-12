@@ -106,6 +106,9 @@
             <label class="field">Min stint (min)
                 <input id="set-minstint" class="input input-num" type="number" min="0.5" max="20" step="0.5" inputmode="decimal">
             </label>
+            <label class="field">Max stint (min)
+                <input id="set-maxstint" class="input input-num" type="number" min="0.5" max="60" step="0.5" inputmode="decimal">
+            </label>
             <label class="field">Closers play last (min)
                 <input id="set-close" class="input input-num" type="number" min="0.5" max="30" step="0.5" inputmode="decimal">
             </label>
@@ -184,7 +187,8 @@
     const NPOS = RotationEngine.NPOS;
     const DEFAULT_SETTINGS = {
         periods: 4, periodMinutes: 8, grid: 1,     // grid = minutes between possible sub times
-        maxSubs: 2, minStint: 3, closeMinutes: 4    // minStint / closeMinutes in minutes
+        maxSubs: 2, minStint: 3, closeMinutes: 4,   // minStint / closeMinutes in minutes
+        maxStint: 8    // minutes on the floor without a rest; defaults to one period and follows it
     };
 
 
@@ -299,6 +303,8 @@
             periodTicks: periodTicks,
             maxSubs: st.maxSubs,
             minStint: Math.max(1, Math.round(st.minStint / st.grid)),
+            // 0 = no limit (saved games from before max stint existed)
+            maxStint: st.maxStint > 0 ? Math.max(1, Math.round(st.maxStint / st.grid)) : 0,
             closeTicks: Math.max(1, Math.round(st.closeMinutes / st.grid))
         };
     }
@@ -313,6 +319,11 @@
         }
         if (st.closeMinutes >= total) out.push("The closing stretch has to be shorter than the game.");
         if (st.minStint > total) out.push("The minimum stint is longer than the game.");
+        if (st.maxStint > 0 && st.maxStint < st.minStint) out.push("Max stint can't be shorter than min stint.");
+        if (st.maxStint > 0 && st.maxStint < st.closeMinutes) {
+            out.push("Max stint can't be shorter than the closing stretch (the closers play the last " +
+                fmtClock(st.closeMinutes) + " straight).");
+        }
         return out;
     }
 
@@ -344,13 +355,15 @@
         const maxSubs = Math.round(num("set-maxsubs"));
         const minStint = num("set-minstint");
         const close = num("set-close");
+        const maxStint = num("set-maxstint");
         return {
             periods: periods >= 1 && periods <= 8 ? periods : settings.periods,
             periodMinutes: minutes > 0 && minutes <= 30 ? minutes : settings.periodMinutes,
             grid: grid,
             maxSubs: maxSubs >= 1 && maxSubs <= 5 ? maxSubs : settings.maxSubs,
             minStint: minStint > 0 ? minStint : settings.minStint,
-            closeMinutes: close > 0 ? close : settings.closeMinutes
+            closeMinutes: close > 0 ? close : settings.closeMinutes,
+            maxStint: maxStint > 0 ? maxStint : settings.maxStint
         };
     }
 
@@ -381,6 +394,8 @@
             const v = raw ? Number(raw[k]) : NaN;
             out[k] = isFinite(v) && v > 0 ? v : DEFAULT_SETTINGS[k];
         });
+        // Rosters saved before max stint existed get the default: one period.
+        if (!(raw && Number(raw.maxStint) > 0)) out.maxStint = out.periodMinutes;
         return out;
     }
 
@@ -404,6 +419,7 @@
         document.getElementById("set-maxsubs").value = String(settings.maxSubs);
         document.getElementById("set-minstint").value = settings.minStint;
         document.getElementById("set-close").value = settings.closeMinutes;
+        document.getElementById("set-maxstint").value = settings.maxStint;
         document.getElementById("roster-name").value = rosterName;
     }
 
@@ -580,9 +596,15 @@
 
     // ---- GAME SETTINGS ----
 
-    ["set-periods", "set-minutes", "set-grid", "set-maxsubs", "set-minstint", "set-close"].forEach(function(id) {
+    ["set-periods", "set-minutes", "set-grid", "set-maxsubs", "set-minstint", "set-close", "set-maxstint"].forEach(function(id) {
         document.getElementById(id).addEventListener("input", function() {
+            const before = settings;
             settings = readSettingsInputs();
+            // Max stint follows the period length until it's set to something else.
+            if (id === "set-minutes" && before.maxStint === before.periodMinutes) {
+                settings.maxStint = settings.periodMinutes;
+                document.getElementById("set-maxstint").value = settings.maxStint;
+            }
             renderClockNote();
             rosterChanged();
         });
@@ -603,7 +625,8 @@
             (st.grid === 1 ? "minute" : "half minute") + ", at most " + st.maxSubs +
             " player" + (st.maxSubs === 1 ? "" : "s") + " in per sub (any number between " +
             periodWord(st) + "s). Once in, a player stays at least " + fmtClock(st.minStint) +
-            ". The closers play the last " + fmtClock(st.closeMinutes) + ".";
+            " and at most " + fmtClock(st.maxStint) + " without a rest (" + periodWord(st) +
+            " breaks don't count as rest). The closers play the last " + fmtClock(st.closeMinutes) + ".";
     }
 
     ["game-label", "game-date"].forEach(function(id) {
@@ -852,6 +875,8 @@
             if (scaling.scaled) {
                 warnings.unshift(scaling.text + " The Target column shows each player's scaled time.");
             }
+            const raised = applyMaxStintUsed(st, result);
+            if (raised) warnings.unshift(raised);
             plan = {
                 label: document.getElementById("game-label").value.trim(),
                 date: document.getElementById("game-date").value,
@@ -871,6 +896,18 @@
         });
     }
 
+    // When the max stint asked for couldn't be met, the engine planned with
+    // the lowest it could: record that in the plan's settings (so hand-edit
+    // checks use it) and return a note to show, or "" if nothing changed.
+    function applyMaxStintUsed(st, result) {
+        const r = rules(st);
+        if (!(r.maxStint > 0) || !(result.maxStintUsed > r.maxStint)) return "";
+        const asked = st.maxStint;
+        st.maxStint = result.maxStintUsed * st.grid;
+        return "A max stint of " + fmtClock(asked) + " isn't possible with these players and rules, " +
+            "so this plan uses " + fmtClock(st.maxStint) + ", the lowest the planner could find.";
+    }
+
     // Same players and settings, a different plan.
     function shufflePlan() {
         if (!plan) return;
@@ -879,6 +916,12 @@
             if (!result.ok) {
                 alert(result.errors.join("\n"));
                 return;
+            }
+            const raised = applyMaxStintUsed(plan.settings, result);
+            if (raised) {
+                plan.warnings = [raised].concat(plan.warnings.filter(function(w) {
+                    return w.indexOf("A max stint of ") !== 0;
+                }));
             }
             plan.segments = result.segments;
             plan.targets = result.targets;
@@ -931,6 +974,8 @@
             if (x.type === "too-many-subs") return at + ": " + x.count + " players come in (limit " + st.maxSubs + ").";
             if (x.type === "short-stint") return names + " is in for only " + fmtClock(x.length * st.grid) +
                 " from " + at + " (minimum " + fmtClock(st.minStint) + ").";
+            if (x.type === "long-stint") return names + " plays " + fmtClock(x.length * st.grid) +
+                " without a rest from " + at + " (max stint " + fmtClock(st.maxStint) + ").";
             if (x.type === "starters") return "The starting lineup has non-starters: " + names + ".";
             if (x.type === "closers") return "The closing stretch has non-closers: " + names + ".";
             if (x.type === "position") return names + " is at " + x.position + " from " + at +
@@ -1244,7 +1289,8 @@
         plan = {
             label: g.label || "",
             date: g.date || "",
-            settings: cleanSettings(g.settings),
+            settings: Object.assign(cleanSettings(g.settings),
+                g.settings && Number(g.settings.maxStint) > 0 ? {} : { maxStint: 0 }),
             players: g.players || [],
             segments: g.segments.map(function(s) { return { start: s.start, end: s.end, slots: s.slots.slice() }; }),
             targets: g.targets || {},
