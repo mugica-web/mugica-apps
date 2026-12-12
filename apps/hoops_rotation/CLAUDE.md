@@ -105,4 +105,9 @@ can't appear in every quarter when min stint × quarters exceeds their minutes.
 - A plan made from the roster is flagged stale when the roster/settings change
 - Planning runs after a 30 ms repaint so the button can show "Planning…"
   (about 0.2–0.5 s)
-- Print hides the setup and controls and prints both tables
+- Print hides the setup and controls and prints both tables on landscape
+  Letter at 16px. On paper, In/Out move from their own line into two columns
+  on the lineup's row (`.print-col`, hidden on screen; `.changes-row` hidden
+  in print), so ~20 lineups fit page 1. Minutes by player is kept in one piece
+  (`break-inside: avoid`), so it starts page 2 or shares it with the end of a
+  long lineups table
