@@ -645,10 +645,9 @@ table.grid .print-col {
         white-space: nowrap;
     }
 
+    /* No lineup lengths on paper: players could add up their own minutes. */
     .shift-label .seg-len {
-        display: inline;
-        font-size: 0.8em;
-        margin-left: 8px;
+        display: none;
     }
 
     .slot {

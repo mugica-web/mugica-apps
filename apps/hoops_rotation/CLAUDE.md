@@ -108,8 +108,8 @@ can't appear in every quarter when min stint × quarters exceeds their minutes.
 - Print hides the setup and controls and prints both tables on landscape
   Letter at 16px. On paper, In/Out move from their own line into two columns
   on the lineup's row (`.print-col`, hidden on screen; `.changes-row` hidden
-  in print). Page 1 is the lineups only, so it can be shown to the players
-  without revealing minutes: up to ~21 lineups print at 16px, longer plans
+  in print). Page 1 is the lineups only (start times, no lineup lengths), so it
+  can be shown to the players without revealing minutes: up to ~21 lineups print at 16px, longer plans
   shrink to fit (`--rows` set by `renderLineups`, used in the print CSS).
   Page 2 starts with a forced break: the notes/rule breaks (a print-only copy,
   `#plan-warnings-print`) and Minutes by player
