@@ -557,13 +557,17 @@ dialog.swap::backdrop {
 
 /* ========== PRINT ========== */
 
-.print-only {
+.print-only,
+table.grid .print-col {
     display: none;
 }
 
 @media print {
+    /* Landscape, big enough to read at arm's length on the bench:
+       page 1 is the lineups (In/Out on each row), page 2 minutes by player. */
     @page {
-        margin: 12mm;
+        size: letter landscape;
+        margin: 10mm 12mm;
     }
 
     body {
@@ -571,7 +575,84 @@ dialog.swap::backdrop {
         color: #000;
         max-width: none;
         padding: 0;
-        font-size: 11px;
+        font-size: 16px;
+    }
+
+    .plan-title {
+        font-size: 1.6em;
+    }
+
+    .plan-meta {
+        font-size: 0.9em;
+    }
+
+    .section-label {
+        font-size: 0.8em;
+        color: #000;
+    }
+
+    table.grid {
+        font-size: 1em;
+        line-height: 1.25;
+        width: 100%;
+    }
+
+    h2,
+    .section-label {
+        padding-top: 4px;
+        margin: 6px 0 2px;
+    }
+
+    .warnings {
+        margin-top: 6px;
+        padding: 4px 10px;
+        font-size: 0.75em;
+    }
+
+    .warnings li {
+        margin-bottom: 0;
+    }
+
+    table.grid thead th {
+        font-size: 0.8em;
+    }
+
+    .changes-row {
+        display: none;
+    }
+
+    table.grid .print-col {
+        display: table-cell;
+        font-size: 0.85em;
+        color: #000;
+    }
+
+    table.grid td.print-in {
+        font-weight: 700;
+    }
+
+    .lineup-row {
+        break-inside: avoid;
+    }
+
+    .print-period-start th,
+    .print-period-start td {
+        border-top: 2px solid #000;
+    }
+
+    .shift-label {
+        white-space: nowrap;
+    }
+
+    .shift-label .seg-len {
+        display: inline;
+        font-size: 0.8em;
+        margin-left: 8px;
+    }
+
+    .slot {
+        font-size: 1.05em;
+        font-weight: 600;
     }
 
     .no-print,
@@ -591,7 +672,7 @@ dialog.swap::backdrop {
     h2 {
         color: #000;
         border-top-color: #000;
-        margin: 14px 0 6px;
+        margin: 0 0 4px;
     }
 
     .plan-meta,
@@ -660,8 +741,30 @@ dialog.swap::backdrop {
         overflow: visible;
     }
 
-    .print-break {
+    /* Minutes by player stays in one piece: it starts page 2, or shares
+       page 2 with the end of a long lineups table. */
+    .print-break + .print-break {
         break-inside: avoid;
+        margin-top: 14px;
+    }
+
+    table.grid.by-player .num .pct {
+        display: inline;
+        margin-left: 6px;
+    }
+
+    .by-player .timeline {
+        height: 26px;
+    }
+
+    .by-player .timeline-scale {
+        height: 18px;
+        background: none;
+    }
+
+    .by-player .tl-on {
+        font-size: 1em;
+        line-height: 22px;
     }
 
     .warnings {

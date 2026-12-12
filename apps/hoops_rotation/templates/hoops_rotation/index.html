@@ -995,20 +995,23 @@
         table.innerHTML = "";
         const head = [el("th", null, ["From"])];
         for (let pos = 1; pos <= NPOS; pos++) head.push(el("th", null, [String(pos)]));
+        // In/Out columns are for print only: on paper the changes sit on the
+        // lineup's own row (half the rows, so it fits a landscape page).
+        head.push(el("th", { className: "print-col" }, ["In"]), el("th", { className: "print-col" }, ["Out"]));
         table.appendChild(el("thead", null, [el("tr", null, head)]));
 
         const body = el("tbody");
         plan.segments.forEach(function(seg, k) {
             const prev = k > 0 ? plan.segments[k - 1].slots : null;
             const atBreak = seg.start % r.periodTicks === 0;
+            const ins = prev ? seg.slots.filter(function(id) { return prev.indexOf(id) === -1; }) : [];
+            const outs = prev ? prev.filter(function(id) { return seg.slots.indexOf(id) === -1; }) : [];
             if (prev) {
-                const ins = seg.slots.filter(function(id) { return prev.indexOf(id) === -1; });
-                const outs = prev.filter(function(id) { return seg.slots.indexOf(id) === -1; });
                 const text = ins.length
                     ? [el("span", null, ["In: " + ins.map(nameOf).join(", ")]),
                        el("span", null, ["Out: " + outs.map(nameOf).join(", ")])]
                     : [el("span", null, ["Positions change"])];
-                body.appendChild(el("tr", { className: atBreak ? "period-start" : "" }, [
+                body.appendChild(el("tr", { className: "changes-row" + (atBreak ? " period-start" : "") }, [
                     el("td", { className: "changes", colSpan: NPOS + 1 }, text)
                 ]));
             }
@@ -1024,7 +1027,11 @@
                     onclick: function() { openSwap(k, pos); }
                 }, [nameOf(id)])]));
             });
-            body.appendChild(el("tr", null, cells));
+            const positionsOnly = prev && !ins.length;
+            cells.push(
+                el("td", { className: "print-col print-in" }, [positionsOnly ? "Positions change" : ins.map(nameOf).join(", ")]),
+                el("td", { className: "print-col print-out" }, [outs.map(nameOf).join(", ")]));
+            body.appendChild(el("tr", { className: "lineup-row" + (atBreak && k > 0 ? " print-period-start" : "") }, cells));
         });
         table.appendChild(body);
     }
